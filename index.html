@@ -53,6 +53,14 @@
     max-height: 200px; overflow: auto; white-space: pre-wrap; color: #b9c0cc; margin-top: 10px; }
   .hint { color: var(--muted); font-size: 14px; margin: 8px 0 0; }
   .banner { background: #3a2a10; color: #ffd28a; border-radius: 12px; padding: 12px 14px; margin-bottom: 14px; display: none; }
+  .pal { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; margin-bottom: 8px; }
+  .pcol { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .pcol input[type=color] { width: 46px; height: 46px; border-radius: 50%; overflow: hidden; }
+  .pcol button { font-size: 12px; color: var(--muted); background: none; padding: 0 6px; }
+  .addcol { width: 46px; height: 46px; border-radius: 50%; background: var(--panel2); font-size: 24px; color: var(--muted); }
+  .playing { display: none; align-items: center; gap: 10px; background: var(--panel2); border-radius: 12px; padding: 10px 12px; margin-top: 12px; }
+  .playing.on { display: flex; }
+  .playing span { flex: 1; }
   .disabled-ui { opacity: .45; pointer-events: none; }
 </style>
 </head>
@@ -87,6 +95,31 @@
       <div id="styles" class="styles"></div>
       <div class="row" style="margin-top:14px">
         <button id="saveStyleBtn" class="btn">+ Guardar estilo actual</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Animaciones suaves</h2>
+      <div id="anims" class="styles"></div>
+      <div class="row"><label for="animSpeed">Velocidad</label><input id="animSpeed" type="range" min="1" max="100" value="50"><output id="animSpeedOut">1×</output></div>
+      <div id="playing" class="playing"><span id="playingName">—</span><button id="stopAnimBtn" class="btn">Detener</button></div>
+      <p class="hint">Las animaciones las genera esta página: la pantalla se mantiene encendida mientras suenan y se paran si cierras o minimizas Chrome.</p>
+    </section>
+
+    <section>
+      <h2>Crear transición</h2>
+      <div id="palette" class="pal"></div>
+      <div class="row"><label for="segSecs">Segundos por color</label><input id="segSecs" type="range" min="0.5" max="30" step="0.5" value="3"><output id="segSecsOut">3</output></div>
+      <div class="row"><label for="segMode">Recorrido</label>
+        <select id="segMode">
+          <option value="loop">En bucle (1→2→3→1…)</option>
+          <option value="pingpong">Ida y vuelta (1→2→3→2→1…)</option>
+        </select>
+      </div>
+      <div class="row"><label for="segHold">Pausa en cada color</label><input id="segHold" type="range" min="0" max="80" step="5" value="0"><output id="segHoldOut">0%</output></div>
+      <div class="power-row" style="margin-top:12px">
+        <button id="playPalBtn" class="btn primary">Reproducir</button>
+        <button id="savePalBtn" class="btn">Guardar como estilo</button>
       </div>
     </section>
 
@@ -224,19 +257,19 @@ function banner(msg) { const b = $("banner"); b.textContent = msg || ""; b.style
 
 // ---------- Cola de escritura (una orden a la vez, sin cortar nunca la conexión) ----------
 let queue = Promise.resolve();
-function send(bytes) {
-  queue = queue.then(() => writeNow(bytes)).catch((e) => log("Error al enviar: " + e.message));
+function send(bytes, quiet = false) {
+  queue = queue.then(() => writeNow(bytes, quiet)).catch((e) => log("Error al enviar: " + e.message));
   return queue;
 }
-async function writeNow(bytes) {
+async function writeNow(bytes, quiet) {
   if (!charac) throw new Error("no conectada");
   if (charac.properties.writeWithoutResponse && charac.writeValueWithoutResponse) {
     await charac.writeValueWithoutResponse(bytes);
   } else {
     await charac.writeValue(bytes);
   }
-  log("→ " + hex(bytes));
-  await sleep(25);
+  if (!quiet) log("→ " + hex(bytes));
+  await sleep(quiet ? 5 : 25);
 }
 // Para deslizadores: solo se envía el último valor pendiente.
 const latest = {};
@@ -326,6 +359,7 @@ async function disconnect(forget = true) {
     try { device.gatt.disconnect(); } catch {}
   }
   charac = null;
+  stopAnim();
   if (forget) { device = null; store.removeItem("melk.deviceId"); }
   reconnectAttempt = 0;
   setStatus("off", "Desconectada");
@@ -335,6 +369,7 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && wantConnected && !charac && !connecting) {
     reconnectAttempt = 0; connect();
   }
+  if (document.visibilityState === "visible" && anim.running) requestWake();
 });
 // Si Chrome lo permite, reconecta sola a la última tira sin volver a elegirla.
 async function tryAutoReconnect() {
@@ -350,8 +385,9 @@ async function tryAutoReconnect() {
 // ---------- Acciones ----------
 function remember() { store.setItem("melk.current", JSON.stringify(current)); }
 async function powerOn()  { await send(P.on(settings.variant)); }
-async function powerOff() { await send(P.off(settings.variant)); }
+async function powerOff() { stopAnim(); await send(P.off(settings.variant)); }
 async function setColor(rgb) {
+  stopAnim();
   current.color = rgb; current.effect = undefined; remember();
   $("colorPick").value = toHex(rgb);
   sendLatest("color", () => P.color(...current.color));
@@ -365,6 +401,7 @@ function setSpeed(v) {
   sendLatest("speed", () => P.speed(current.speed));
 }
 async function setEffect(e) {
+  stopAnim();
   current.effect = e; remember();
   await send(P.effect(e));
   await send(P.speed(current.speed));
@@ -372,8 +409,11 @@ async function setEffect(e) {
 async function applyStyle(s, el) {
   document.querySelectorAll(".style").forEach((x) => x.classList.remove("active"));
   if (el) el.classList.add("active");
+  stopAnim();
   await powerOn();
-  if (s.effect != null) {
+  if (s.anim) {
+    startAnim(s.name, animFn(s.anim));
+  } else if (s.effect != null) {
     if (s.speed != null) { current.speed = s.speed; $("speed").value = s.speed; $("speedOut").value = s.speed; }
     await setEffect(s.effect);
   } else {
@@ -388,6 +428,142 @@ async function applyStyle(s, el) {
   remember();
 }
 
+// ---------- Animaciones generadas por la página ----------
+// La tira solo muestra un color a la vez: aquí se calcula el color en cada instante
+// (unas 25 veces por segundo) y se envía, para conseguir fundidos suaves a medida.
+const FRAME_MS = 40;
+const lin = (c) => (c / 255) ** 2.2, unlin = (v) => 255 * Math.max(0, v) ** (1 / 2.2);
+const ease = (f) => f * f * (3 - 2 * f);
+const mix = (a, b, f) => a.map((x, i) => unlin(lin(x) + (lin(b[i]) - lin(x)) * f));
+const scale = (c, k) => c.map((x) => x * k);
+function hsv(h, s = 1, v = 1) {
+  h = ((h % 360) + 360) % 360;
+  const f = (n) => { const k = (n + h / 60) % 6; return 255 * v * (1 - s * Math.max(0, Math.min(k, 4 - k, 1))); };
+  return [f(5), f(3), f(1)];
+}
+function noise(t) {
+  const r = (x) => { const v = Math.sin(x * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v); };
+  const i = Math.floor(t);
+  return r(i) + (r(i + 1) - r(i)) * ease(t - i);
+}
+// Recorre una lista de colores con fundidos suaves.
+function paletteFn({ colors, secs = 3, mode = "loop", hold = 0 }) {
+  const seq = mode === "pingpong" && colors.length > 2 ? colors.concat(colors.slice(1, -1).reverse()) : colors;
+  const n = seq.length;
+  return (t) => {
+    if (n === 1) return seq[0];
+    const p = t / secs, i = Math.floor(p) % n;
+    let f = p - Math.floor(p);
+    f = f < hold ? 0 : (f - hold) / (1 - hold);
+    return mix(seq[i], seq[(i + 1) % n], ease(f));
+  };
+}
+const ANIMS = {
+  rainbow:   { name: "Arcoíris continuo", sw: "linear-gradient(90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)",
+               fn: () => (t) => hsv(t * 20) },
+  rainbowPP: { name: "Arcoíris ida y vuelta", sw: "linear-gradient(90deg,#f00,#ff0,#0f0,#0ff,#00f,#0ff,#0f0,#ff0,#f00)",
+               fn: () => (t) => { const p = (t * 20) % 520; return hsv(p < 260 ? p : 520 - p); } },
+  sunrise:   { name: "Amanecer", colors: [[40,0,0],[255,30,0],[255,120,10],[255,200,120]], secs: 8, mode: "pingpong" },
+  sea:       { name: "Ola marina", colors: [[0,30,255],[0,190,255],[0,255,170]], secs: 4, mode: "pingpong" },
+  aurora:    { name: "Aurora boreal", colors: [[0,255,120],[0,120,255],[120,0,255],[0,255,200]], secs: 5, mode: "pingpong" },
+  warmCold:  { name: "Cálido ↔ frío", colors: [[255,140,40],[200,220,255]], secs: 6, mode: "loop" },
+  candy:     { name: "Algodón de azúcar", colors: [[255,60,160],[120,80,255],[60,200,255]], secs: 4, mode: "pingpong" },
+  breathe:   { name: "Respirar (color elegido)", sw: "radial-gradient(circle,#ffb347,#2a1500)",
+               fn: () => { const c = current.color.slice(); return (t) => { const k = (1 - Math.cos(t * Math.PI / 2)) / 2; return scale(c, 0.04 + 0.96 * k * k); }; } },
+  candle:    { name: "Vela", sw: "radial-gradient(circle at 50% 70%,#ffcf6b,#a34a00 60%,#2a1000)",
+               fn: () => (t) => { const k = 0.45 + 0.55 * noise(t * 7) * (0.75 + 0.25 * noise(t * 1.7 + 9)); return [255 * k, 120 * k * k, 18 * k * k]; } },
+  fire:      { name: "Fuego", sw: "linear-gradient(0deg,#ff2000,#ff8c00,#ffd000)",
+               fn: () => (t) => scale(mix([255,25,0], [255,150,0], noise(t * 9)), 0.55 + 0.45 * noise(t * 14 + 3)) },
+  heart:     { name: "Latido", sw: "radial-gradient(circle,#ff2040,#300008)",
+               fn: () => (t) => { const p = t % 1.2; const v = Math.exp(-(((p - 0.1) / 0.06) ** 2)) + 0.7 * Math.exp(-(((p - 0.38) / 0.07) ** 2)); const k = 0.06 + 0.94 * Math.min(1, v); return [255 * k, 0, 25 * k]; } },
+  storm:     { name: "Tormenta", sw: "linear-gradient(135deg,#0a1440,#26346e 70%,#e6ecff)",
+               fn: () => (t) => (noise(t * 2.5) > 0.8 && noise(t * 23) > 0.45) ? [210, 220, 255] : [8, 18, 60] },
+  police:    { name: "Sirena", sw: "linear-gradient(90deg,#f00 50%,#00f 50%)",
+               fn: () => (t) => { const p = t % 1, on = (p % 0.25) < 0.14; return on ? (p < 0.5 ? [255,0,0] : [0,0,255]) : [0,0,0]; } },
+};
+function animFn(a) {
+  if (typeof a === "string") { const d = ANIMS[a]; return d.fn ? d.fn() : paletteFn(d); }
+  return paletteFn(a);
+}
+function animSwatch(a) {
+  const d = typeof a === "string" ? ANIMS[a] : a;
+  if (d.sw) return d.sw;
+  const cols = d.mode === "pingpong" ? d.colors.concat(d.colors.slice(0, -1).reverse()) : d.colors.concat([d.colors[0]]);
+  return `linear-gradient(90deg, ${cols.map(toHex).join(",")})`;
+}
+const anim = { running: false, fn: null, t: 0, lastTick: 0, last: "", timer: null, name: "" };
+const animSpeedFactor = () => 2 ** ((+$("animSpeed").value - 50) / 25);   // 0,25× … 4×
+function startAnim(name, fn) {
+  stopAnim();
+  Object.assign(anim, { running: true, fn, t: 0, lastTick: performance.now(), last: "", name });
+  current.effect = undefined;
+  $("playingName").textContent = "▶ " + name;
+  $("playing").classList.add("on");
+  requestWake();
+  tick();
+}
+function stopAnim() {
+  if (!anim.running) return;
+  anim.running = false;
+  clearTimeout(anim.timer);
+  $("playing").classList.remove("on");
+  releaseWake();
+}
+async function tick() {
+  if (!anim.running) return;
+  const now = performance.now();
+  anim.t += (now - anim.lastTick) / 1000 * animSpeedFactor();
+  anim.lastTick = now;
+  if (charac) {
+    const c = anim.fn(anim.t).map((x) => clamp(x, 0, 255));
+    const key = c.join();
+    if (key !== anim.last) { anim.last = key; await send(P.color(...c), true); }
+  }
+  if (anim.running) anim.timer = setTimeout(tick, Math.max(0, FRAME_MS - (performance.now() - now)));
+}
+let wake = null;
+async function requestWake() {
+  try {
+    if ("wakeLock" in navigator && !wake && document.visibilityState === "visible") {
+      wake = await navigator.wakeLock.request("screen");
+      wake.addEventListener("release", () => { wake = null; });
+    }
+  } catch {}
+}
+function releaseWake() { try { wake && wake.release(); } catch {} wake = null; }
+
+// Editor de transiciones
+const editor = Object.assign({ colors: [[255,0,0],[255,140,0],[0,80,255]], secs: 3, mode: "loop", hold: 0 },
+  JSON.parse(store.getItem("melk.editor") || "{}"));
+const saveEditor = () => store.setItem("melk.editor", JSON.stringify(editor));
+function renderPalette() {
+  const box = $("palette"); box.innerHTML = "";
+  editor.colors.forEach((c, i) => {
+    const w = document.createElement("div"); w.className = "pcol";
+    const inp = document.createElement("input"); inp.type = "color"; inp.value = toHex(c);
+    inp.oninput = () => { editor.colors[i] = fromHex(inp.value); saveEditor(); };
+    const del = document.createElement("button"); del.textContent = "quitar";
+    del.disabled = editor.colors.length <= 2;
+    del.onclick = () => { editor.colors.splice(i, 1); saveEditor(); renderPalette(); };
+    w.append(inp, del); box.appendChild(w);
+  });
+  if (editor.colors.length < 10) {
+    const add = document.createElement("button"); add.className = "addcol"; add.textContent = "+"; add.title = "Añadir color";
+    add.onclick = () => { editor.colors.push(hsv(Math.random() * 360).map(Math.round)); saveEditor(); renderPalette(); };
+    box.appendChild(add);
+  }
+}
+const editorAnim = () => ({ colors: editor.colors.map((c) => c.slice()), secs: editor.secs, mode: editor.mode, hold: editor.hold });
+function renderAnims() {
+  const box = $("anims"); box.innerHTML = "";
+  Object.entries(ANIMS).forEach(([key, d]) => {
+    const b = document.createElement("button");
+    b.className = "style"; b.style.background = animSwatch(key); b.textContent = d.name;
+    b.onclick = () => applyStyle({ name: d.name, anim: key }, b);
+    box.appendChild(b);
+  });
+}
+
 // ---------- Interfaz ----------
 const EFFECT_SWATCH = {
   0x87: "linear-gradient(135deg,#f00,#0f0,#00f)", 0x88: "linear-gradient(135deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f)",
@@ -396,6 +572,7 @@ const EFFECT_SWATCH = {
   0x94: "linear-gradient(135deg,#0f8,#08f,#0a6)", 0x95: "repeating-linear-gradient(45deg,#f0f 0 10px,#0ff 10px 20px,#ff0 20px 30px)",
 };
 function swatch(s) {
+  if (s.anim) return animSwatch(s.anim);
   if (s.effect != null) return EFFECT_SWATCH[s.effect] || "linear-gradient(135deg,#555,#999)";
   const [r, g, b] = s.color, k = 0.35 + 0.65 * (s.bright ?? 100) / 100;
   return `linear-gradient(135deg, rgb(${r*k|0},${g*k|0},${b*k|0}), rgb(${r*k*.55|0},${g*k*.55|0},${b*k*.55|0}))`;
@@ -472,7 +649,25 @@ $("rawBtn").onclick = () => {
 $("bright").value = current.bright; $("brightOut").value = current.bright;
 $("speed").value = current.speed; $("speedOut").value = current.speed;
 $("colorPick").value = toHex(current.color);
-renderStyles(); renderChips(); renderEffects();
+renderStyles(); renderChips(); renderEffects(); renderAnims(); renderPalette();
+$("animSpeed").value = store.getItem("melk.animSpeed") || 50;
+const showAnimSpeed = () => { $("animSpeedOut").value = animSpeedFactor().toFixed(2).replace(/\.?0+$/, "") + "×"; };
+showAnimSpeed();
+$("animSpeed").oninput = () => { store.setItem("melk.animSpeed", $("animSpeed").value); showAnimSpeed(); };
+$("stopAnimBtn").onclick = () => { stopAnim(); document.querySelectorAll(".style").forEach((x) => x.classList.remove("active")); };
+$("segSecs").value = editor.secs; $("segSecsOut").value = editor.secs;
+$("segSecs").oninput = (e) => { editor.secs = +e.target.value; $("segSecsOut").value = editor.secs; saveEditor(); };
+$("segMode").value = editor.mode;
+$("segMode").onchange = (e) => { editor.mode = e.target.value; saveEditor(); };
+$("segHold").value = editor.hold * 100; $("segHoldOut").value = Math.round(editor.hold * 100) + "%";
+$("segHold").oninput = (e) => { editor.hold = +e.target.value / 100; $("segHoldOut").value = e.target.value + "%"; saveEditor(); };
+$("playPalBtn").onclick = () => applyStyle({ name: "Mi transición", anim: editorAnim() });
+$("savePalBtn").onclick = () => {
+  const name = prompt("Nombre del estilo:", "Mi transición");
+  if (!name) return;
+  userStyles.push({ name, anim: editorAnim(), bright: current.bright });
+  store.setItem("melk.styles", JSON.stringify(userStyles)); renderStyles();
+};
 setStatus("off", "Desconectada");
 if (!navigator.bluetooth) banner("Este navegador no tiene Bluetooth web. Usa Chrome en Android o Chrome/Edge en el PC (no funciona en iPhone).");
 else if (!window.isSecureContext) banner("La página debe abrirse por https:// (por ejemplo desde GitHub Pages) para poder usar Bluetooth.");
