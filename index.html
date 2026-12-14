@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111318">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Luces MELK</title>
+<style>
+  :root {
+    --bg: #111318; --panel: #1b1e25; --panel2: #242833; --text: #eef0f4; --muted: #9aa1ae;
+    --accent: #ffb347; --ok: #4cd964; --warn: #ffcc00; --err: #ff5b5b; --radius: 16px;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 640px; margin: 0 auto; padding: 16px 16px 48px; }
+  header { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+  header h1 { font-size: 20px; margin: 0; flex: 1; }
+  .status { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--err); }
+  .dot.ok { background: var(--ok); } .dot.busy { background: var(--warn); animation: pulse 1s infinite; }
+  @keyframes pulse { 50% { opacity: .3; } }
+  button { font: inherit; color: inherit; border: 0; cursor: pointer; }
+  .btn { background: var(--panel2); padding: 12px 18px; border-radius: 12px; font-weight: 600; }
+  .btn.primary { background: var(--accent); color: #1a1208; }
+  .btn:disabled { opacity: .4; cursor: default; }
+  section { background: var(--panel); border-radius: var(--radius); padding: 16px; margin-bottom: 14px; }
+  section h2 { font-size: 15px; margin: 0 0 12px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
+  .power-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .power-row .btn { padding: 18px; font-size: 18px; }
+  .styles { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+  .style { position: relative; height: 84px; border-radius: 14px; padding: 10px 12px; text-align: left;
+    display: flex; align-items: flex-end; font-weight: 700; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.6);
+    outline: 3px solid transparent; transition: transform .08s, outline-color .15s; }
+  .style:active { transform: scale(.96); }
+  .style.active { outline-color: #fff; }
+  .style .del { position: absolute; top: 6px; right: 8px; font-size: 13px; opacity: .8; background: rgba(0,0,0,.35);
+    border-radius: 8px; padding: 2px 7px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+  .chip { width: 42px; height: 42px; border-radius: 50%; border: 2px solid rgba(255,255,255,.15); }
+  .row { display: flex; align-items: center; gap: 12px; margin: 10px 0; }
+  .row label { width: 92px; color: var(--muted); font-size: 14px; }
+  .row output { width: 44px; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+  input[type=range] { flex: 1; accent-color: var(--accent); height: 28px; }
+  input[type=color] { width: 56px; height: 42px; border: 0; padding: 0; background: none; border-radius: 10px; }
+  select, input[type=text] { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid #333949;
+    border-radius: 10px; padding: 8px 10px; }
+  .effects { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+  .effects .btn { font-weight: 500; font-size: 14px; text-align: left; }
+  details > summary { cursor: pointer; color: var(--muted); font-weight: 600; }
+  .log { font: 12px/1.4 ui-monospace, Consolas, monospace; background: #0b0c10; border-radius: 10px; padding: 10px;
+    max-height: 200px; overflow: auto; white-space: pre-wrap; color: #b9c0cc; margin-top: 10px; }
+  .hint { color: var(--muted); font-size: 14px; margin: 8px 0 0; }
+  .banner { background: #3a2a10; color: #ffd28a; border-radius: 12px; padding: 12px 14px; margin-bottom: 14px; display: none; }
+  .disabled-ui { opacity: .45; pointer-events: none; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Luces MELK</h1>
+    <span class="status"><span id="dot" class="dot"></span><span id="statusText">Desconectada</span></span>
+  </header>
+
+  <div id="banner" class="banner"></div>
+
+  <section>
+    <div class="power-row">
+      <button id="connectBtn" class="btn primary">Conectar tira</button>
+      <button id="disconnectBtn" class="btn" disabled>Desconectar</button>
+    </div>
+    <p class="hint" id="connHint">Cierra LotusLamp X antes de conectar: la tira solo acepta una conexión a la vez.
+      ¿No aparece tu tira? <button id="showAllBtn" class="btn" style="padding:4px 10px;font-size:14px">Ver todos los dispositivos</button></p>
+  </section>
+
+  <div id="controls" class="disabled-ui">
+    <section>
+      <div class="power-row">
+        <button id="onBtn" class="btn">Encender</button>
+        <button id="offBtn" class="btn">Apagar</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Estilos</h2>
+      <div id="styles" class="styles"></div>
+      <div class="row" style="margin-top:14px">
+        <button id="saveStyleBtn" class="btn">+ Guardar estilo actual</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Color</h2>
+      <div id="chips" class="chips"></div>
+      <div class="row"><label for="colorPick">Personalizado</label><input id="colorPick" type="color" value="#ff9329"></div>
+      <div class="row"><label for="bright">Brillo</label><input id="bright" type="range" min="1" max="100" value="100"><output id="brightOut">100</output></div>
+    </section>
+
+    <section>
+      <h2>Efectos</h2>
+      <div class="row"><label for="speed">Velocidad</label><input id="speed" type="range" min="0" max="100" value="50"><output id="speedOut">50</output></div>
+      <div id="effects" class="effects"></div>
+    </section>
+
+    <section>
+      <details>
+        <summary>Ajustes avanzados</summary>
+        <div class="row"><label for="variant">Encendido</label>
+          <select id="variant">
+            <option value="4">Tipo MELK (7E 04)</option>
+            <option value="0">Tipo ELK-BLEDOM (7E 00)</option>
+            <option value="7">Tipo lámpara (7E 07)</option>
+          </select>
+        </div>
+        <div class="row"><label for="order">Orden color</label>
+          <select id="order">
+            <option>RGB</option><option>RBG</option><option>GRB</option>
+            <option>GBR</option><option>BRG</option><option>BGR</option>
+          </select>
+        </div>
+        <div class="row"><label for="initMelk">Inicio MELK</label>
+          <input id="initMelk" type="checkbox" checked> <span class="hint" style="margin:0">Enviar secuencia de arranque al conectar</span>
+        </div>
+        <p class="hint">Si al pulsar «Rojo» la tira se pone de otro color, cambia el «Orden color». Si no enciende o apaga, prueba otro tipo de encendido.</p>
+        <div class="row"><label for="raw">Enviar hex</label><input id="raw" type="text" placeholder="7e 00 05 03 ff 00 00 00 ef" style="flex:1"><button id="rawBtn" class="btn">Enviar</button></div>
+        <div id="log" class="log"></div>
+      </details>
+    </section>
+  </div>
+</main>
+
+<script>
+"use strict";
+// ---------- Protocolo (servicio FFF0, escritura en FFF3) ----------
+const SERVICE = 0xfff0, WRITE_CHAR = 0xfff3;
+const NAME_PREFIXES = ["MELK", "ELK", "ELBU", "LEDBLE", "LEDDMX", "Triones", "BLEDOM"];
+
+const EFFECTS = [
+  ["Salto 3 colores", 0x87], ["Salto 7 colores", 0x88],
+  ["Fundido 3 colores", 0x89], ["Fundido 7 colores", 0x8a],
+  ["Fundido rojo", 0x8b], ["Fundido verde", 0x8c], ["Fundido azul", 0x8d],
+  ["Fundido amarillo", 0x8e], ["Fundido cian", 0x8f], ["Fundido magenta", 0x90],
+  ["Fundido blanco", 0x91], ["Fundido rojo-verde", 0x92], ["Fundido rojo-azul", 0x93],
+  ["Fundido verde-azul", 0x94], ["Parpadeo 7 colores", 0x95], ["Parpadeo rojo", 0x96],
+  ["Parpadeo verde", 0x97], ["Parpadeo azul", 0x98], ["Parpadeo amarillo", 0x99],
+  ["Parpadeo cian", 0x9a], ["Parpadeo magenta", 0x9b], ["Parpadeo blanco", 0x9c],
+];
+
+const BUILTIN_STYLES = [
+  { name: "Blanco cálido", color: [255, 147, 41], bright: 100 },
+  { name: "Blanco", color: [255, 255, 255], bright: 100 },
+  { name: "Lectura", color: [255, 214, 170], bright: 100 },
+  { name: "Relax", color: [255, 100, 20], bright: 40 },
+  { name: "Atardecer", color: [255, 60, 0], bright: 70 },
+  { name: "Romántico", color: [255, 0, 80], bright: 35 },
+  { name: "Océano", color: [0, 90, 255], bright: 70 },
+  { name: "Bosque", color: [20, 200, 40], bright: 70 },
+  { name: "Lavanda", color: [150, 60, 255], bright: 60 },
+  { name: "Noche", color: [255, 40, 0], bright: 8 },
+  { name: "Arcoíris suave", effect: 0x8a, speed: 30, bright: 100 },
+  { name: "Fiesta", effect: 0x88, speed: 85, bright: 100 },
+  { name: "Discoteca", effect: 0x95, speed: 75, bright: 100 },
+  { name: "Respiración roja", effect: 0x8b, speed: 40, bright: 100 },
+  { name: "Respiración azul", effect: 0x8d, speed: 40, bright: 100 },
+  { name: "Aurora", effect: 0x94, speed: 25, bright: 80 },
+];
+
+const CHIPS = [[255,0,0],[255,80,0],[255,160,0],[255,255,0],[0,255,0],[0,255,160],
+               [0,255,255],[0,80,255],[0,0,255],[140,0,255],[255,0,255],[255,0,90],[255,255,255],[255,147,41]];
+
+const pkt = (...b) => new Uint8Array(b);
+const P = {
+  on(v)  { return v === 7 ? pkt(0x7e,0x07,0x04,0xff,0x00,0x01,0x02,0x01,0xef)
+                          : pkt(0x7e,v,0x04,0xf0,0x00,0x01,0xff,0x00,0xef); },
+  off(v) { return v === 7 ? pkt(0x7e,0x07,0x04,0x00,0x00,0x00,0x02,0x00,0xef)
+                          : pkt(0x7e,v,0x04,0x00,0x00,0x00,0xff,0x00,0xef); },
+  color(r, g, b) {
+    const m = { R: r, G: g, B: b }, o = settings.order;
+    return pkt(0x7e,0x00,0x05,0x03, m[o[0]], m[o[1]], m[o[2]], 0x00,0xef);
+  },
+  bright(p) { return pkt(0x7e,0x04,0x01, clamp(p,0,100), 0xff,0x00,0x00,0x00,0xef); },
+  effect(e) { return pkt(0x7e,0x00,0x03, e, 0x03,0x00,0x00,0x00,0xef); },
+  speed(s)  { return pkt(0x7e,0x00,0x02, clamp(s,0,100), 0x00,0x00,0x00,0x00,0xef); },
+  melkInit: [pkt(0x7e,0x07,0x83), pkt(0x7e,0x04,0x04)],
+};
+
+// ---------- Estado y ajustes ----------
+// Almacenamiento seguro (algunos navegadores bloquean localStorage)
+const store = (() => {
+  const mem = {};
+  try { const k = "__t"; localStorage.setItem(k, k); localStorage.removeItem(k); return localStorage; }
+  catch { return { getItem: (k) => (k in mem ? mem[k] : null), setItem: (k, v) => { mem[k] = String(v); }, removeItem: (k) => { delete mem[k]; } }; }
+})();
+const $ = (id) => document.getElementById(id);
+const clamp = (x, a, b) => Math.max(a, Math.min(b, Math.round(x)));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const hex = (u8) => [...u8].map((x) => x.toString(16).padStart(2, "0")).join(" ");
+const toHex = ([r, g, b]) => "#" + [r, g, b].map((x) => x.toString(16).padStart(2, "0")).join("");
+const fromHex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+
+const settings = Object.assign({ variant: 4, order: "RGB", initMelk: true },
+  JSON.parse(store.getItem("melk.settings") || "{}"));
+const saveSettings = () => store.setItem("melk.settings", JSON.stringify(settings));
+let userStyles = JSON.parse(store.getItem("melk.styles") || "[]");
+let current = JSON.parse(store.getItem("melk.current") || "null") || { color: [255, 147, 41], bright: 100, speed: 50 };
+
+let device = null, charac = null;
+let wantConnected = false, reconnectTimer = null, reconnectAttempt = 0, connecting = false;
+
+function log(msg) {
+  const el = $("log"), t = new Date().toLocaleTimeString();
+  el.textContent = `${t}  ${msg}\n` + el.textContent.slice(0, 6000);
+}
+function setStatus(state, text) {
+  $("dot").className = "dot" + (state === "ok" ? " ok" : state === "busy" ? " busy" : "");
+  $("statusText").textContent = text;
+  const connected = state === "ok";
+  $("controls").classList.toggle("disabled-ui", !connected);
+  $("disconnectBtn").disabled = !device;
+  $("connectBtn").textContent = device ? "Cambiar tira" : "Conectar tira";
+}
+function banner(msg) { const b = $("banner"); b.textContent = msg || ""; b.style.display = msg ? "block" : "none"; }
+
+// ---------- Cola de escritura (una orden a la vez, sin cortar nunca la conexión) ----------
+let queue = Promise.resolve();
+function send(bytes) {
+  queue = queue.then(() => writeNow(bytes)).catch((e) => log("Error al enviar: " + e.message));
+  return queue;
+}
+async function writeNow(bytes) {
+  if (!charac) throw new Error("no conectada");
+  if (charac.properties.writeWithoutResponse && charac.writeValueWithoutResponse) {
+    await charac.writeValueWithoutResponse(bytes);
+  } else {
+    await charac.writeValue(bytes);
+  }
+  log("→ " + hex(bytes));
+  await sleep(25);
+}
+// Para deslizadores: solo se envía el último valor pendiente.
+const latest = {};
+function sendLatest(key, makeBytes) {
+  const busy = key in latest;
+  latest[key] = makeBytes;
+  if (busy) return;
+  (async () => {
+    while (latest[key]) {
+      const f = latest[key]; latest[key] = null;
+      await send(f());
+      await sleep(40);
+    }
+    delete latest[key];
+  })();
+}
+
+// ---------- Conexión con reconexión automática ----------
+async function pickDevice(showAll = false) {
+  if (!navigator.bluetooth) {
+    banner("Este navegador no tiene Bluetooth web. Usa Chrome en Android o Chrome/Edge en el PC (no funciona en iPhone).");
+    return;
+  }
+  try {
+    const d = await navigator.bluetooth.requestDevice(showAll === true
+      ? { acceptAllDevices: true, optionalServices: [SERVICE] }
+      : { filters: NAME_PREFIXES.map((p) => ({ namePrefix: p })).concat([{ services: [SERVICE] }]),
+          optionalServices: [SERVICE] });
+    if (device && device !== d) await disconnect(false);
+    useDevice(d);
+    await connect();
+  } catch (e) {
+    if (e.name !== "NotFoundError") { log("Selección: " + e.message); banner(e.message); }
+  }
+}
+function useDevice(d) {
+  device = d;
+  device.addEventListener("gattserverdisconnected", onDisconnected);
+  store.setItem("melk.deviceId", d.id);
+  wantConnected = true;
+}
+async function connect() {
+  if (!device || connecting) return;
+  connecting = true;
+  clearTimeout(reconnectTimer);
+  setStatus("busy", reconnectAttempt ? `Reconectando (intento ${reconnectAttempt})…` : "Conectando…");
+  try {
+    const server = await withTimeout(device.gatt.connect(), 12000, "tiempo de conexión agotado");
+    const service = await withTimeout(server.getPrimaryService(SERVICE), 8000, "servicio FFF0 no encontrado");
+    charac = await service.getCharacteristic(WRITE_CHAR);
+    reconnectAttempt = 0;
+    banner("");
+    setStatus("ok", "Conectada: " + (device.name || "tira"));
+    log("Conectada a " + (device.name || device.id));
+    if (settings.initMelk) for (const b of P.melkInit) await send(b);
+  } catch (e) {
+    charac = null;
+    log("Fallo al conectar: " + e.message);
+    try { device.gatt.disconnect(); } catch {}
+    scheduleReconnect();
+  } finally {
+    connecting = false;
+  }
+}
+function withTimeout(p, ms, msg) {
+  return Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(msg)), ms))]);
+}
+function onDisconnected() {
+  charac = null;
+  log("La tira se ha desconectado");
+  if (wantConnected) scheduleReconnect();
+  else setStatus("off", "Desconectada");
+}
+function scheduleReconnect() {
+  if (!wantConnected || !device) return;
+  clearTimeout(reconnectTimer);
+  reconnectAttempt++;
+  const delay = Math.min(1000 * 2 ** Math.min(reconnectAttempt - 1, 4), 15000);
+  setStatus("busy", `Reconectando en ${Math.round(delay / 1000)} s…`);
+  reconnectTimer = setTimeout(connect, delay);
+}
+async function disconnect(forget = true) {
+  wantConnected = false;
+  clearTimeout(reconnectTimer);
+  if (device) {
+    device.removeEventListener("gattserverdisconnected", onDisconnected);
+    try { device.gatt.disconnect(); } catch {}
+  }
+  charac = null;
+  if (forget) { device = null; store.removeItem("melk.deviceId"); }
+  reconnectAttempt = 0;
+  setStatus("off", "Desconectada");
+}
+// Al volver a la página, reconecta enseguida si se había caído.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && wantConnected && !charac && !connecting) {
+    reconnectAttempt = 0; connect();
+  }
+});
+// Si Chrome lo permite, reconecta sola a la última tira sin volver a elegirla.
+async function tryAutoReconnect() {
+  const id = store.getItem("melk.deviceId");
+  if (!id || !navigator.bluetooth || !navigator.bluetooth.getDevices) return;
+  try {
+    const list = await navigator.bluetooth.getDevices();
+    const d = list.find((x) => x.id === id);
+    if (d) { log("Reconectando a la última tira usada"); useDevice(d); await connect(); }
+  } catch (e) { log("Autoconexión no disponible: " + e.message); }
+}
+
+// ---------- Acciones ----------
+function remember() { store.setItem("melk.current", JSON.stringify(current)); }
+async function powerOn()  { await send(P.on(settings.variant)); }
+async function powerOff() { await send(P.off(settings.variant)); }
+async function setColor(rgb) {
+  current.color = rgb; current.effect = undefined; remember();
+  $("colorPick").value = toHex(rgb);
+  sendLatest("color", () => P.color(...current.color));
+}
+function setBright(v) {
+  current.bright = +v; remember(); $("brightOut").value = v;
+  sendLatest("bright", () => P.bright(current.bright));
+}
+function setSpeed(v) {
+  current.speed = +v; remember(); $("speedOut").value = v;
+  sendLatest("speed", () => P.speed(current.speed));
+}
+async function setEffect(e) {
+  current.effect = e; remember();
+  await send(P.effect(e));
+  await send(P.speed(current.speed));
+}
+async function applyStyle(s, el) {
+  document.querySelectorAll(".style").forEach((x) => x.classList.remove("active"));
+  if (el) el.classList.add("active");
+  await powerOn();
+  if (s.effect != null) {
+    if (s.speed != null) { current.speed = s.speed; $("speed").value = s.speed; $("speedOut").value = s.speed; }
+    await setEffect(s.effect);
+  } else {
+    current.color = s.color; current.effect = undefined;
+    $("colorPick").value = toHex(s.color);
+    await send(P.color(...s.color));
+  }
+  if (s.bright != null) {
+    current.bright = s.bright; $("bright").value = s.bright; $("brightOut").value = s.bright;
+    await send(P.bright(s.bright));
+  }
+  remember();
+}
+
+// ---------- Interfaz ----------
+const EFFECT_SWATCH = {
+  0x87: "linear-gradient(135deg,#f00,#0f0,#00f)", 0x88: "linear-gradient(135deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f)",
+  0x89: "linear-gradient(135deg,#f33,#3f3,#33f)", 0x8a: "linear-gradient(135deg,#f66,#fd6,#6f8,#6cf,#a6f)",
+  0x8b: "radial-gradient(circle at 30% 30%,#ff5050,#400)", 0x8d: "radial-gradient(circle at 30% 30%,#5080ff,#002)",
+  0x94: "linear-gradient(135deg,#0f8,#08f,#0a6)", 0x95: "repeating-linear-gradient(45deg,#f0f 0 10px,#0ff 10px 20px,#ff0 20px 30px)",
+};
+function swatch(s) {
+  if (s.effect != null) return EFFECT_SWATCH[s.effect] || "linear-gradient(135deg,#555,#999)";
+  const [r, g, b] = s.color, k = 0.35 + 0.65 * (s.bright ?? 100) / 100;
+  return `linear-gradient(135deg, rgb(${r*k|0},${g*k|0},${b*k|0}), rgb(${r*k*.55|0},${g*k*.55|0},${b*k*.55|0}))`;
+}
+function renderStyles() {
+  const box = $("styles"); box.innerHTML = "";
+  const all = [...BUILTIN_STYLES.map((s) => ({ ...s, builtin: true })), ...userStyles];
+  all.forEach((s, i) => {
+    const b = document.createElement("button");
+    b.className = "style"; b.style.background = swatch(s); b.textContent = s.name;
+    b.onclick = () => applyStyle(s, b);
+    if (!s.builtin) {
+      const del = document.createElement("span");
+      del.className = "del"; del.textContent = "✕"; del.title = "Borrar";
+      del.onclick = (ev) => {
+        ev.stopPropagation();
+        if (confirm(`¿Borrar el estilo «${s.name}»?`)) {
+          userStyles.splice(i - BUILTIN_STYLES.length, 1);
+          store.setItem("melk.styles", JSON.stringify(userStyles)); renderStyles();
+        }
+      };
+      b.appendChild(del);
+    }
+    box.appendChild(b);
+  });
+}
+function renderChips() {
+  const box = $("chips");
+  CHIPS.forEach((c) => {
+    const b = document.createElement("button");
+    b.className = "chip"; b.style.background = toHex(c); b.title = toHex(c);
+    b.onclick = () => setColor(c);
+    box.appendChild(b);
+  });
+}
+function renderEffects() {
+  const box = $("effects");
+  EFFECTS.forEach(([name, code]) => {
+    const b = document.createElement("button");
+    b.className = "btn"; b.textContent = name;
+    b.onclick = async () => { await powerOn(); await setEffect(code); };
+    box.appendChild(b);
+  });
+}
+
+$("connectBtn").onclick = () => pickDevice(false);
+$("showAllBtn").onclick = () => pickDevice(true);
+$("disconnectBtn").onclick = () => disconnect(true);
+$("onBtn").onclick = powerOn;
+$("offBtn").onclick = powerOff;
+$("colorPick").oninput = (e) => setColor(fromHex(e.target.value));
+$("bright").oninput = (e) => setBright(e.target.value);
+$("speed").oninput = (e) => setSpeed(e.target.value);
+$("saveStyleBtn").onclick = () => {
+  const name = prompt("Nombre del estilo:", current.effect != null ? "Mi efecto" : "Mi color");
+  if (!name) return;
+  const s = current.effect != null
+    ? { name, effect: current.effect, speed: current.speed, bright: current.bright }
+    : { name, color: current.color, bright: current.bright };
+  userStyles.push(s); store.setItem("melk.styles", JSON.stringify(userStyles)); renderStyles();
+};
+$("variant").value = String(settings.variant);
+$("variant").onchange = (e) => { settings.variant = +e.target.value; saveSettings(); };
+$("order").value = settings.order;
+$("order").onchange = (e) => { settings.order = e.target.value; saveSettings(); };
+$("initMelk").checked = settings.initMelk;
+$("initMelk").onchange = (e) => { settings.initMelk = e.target.checked; saveSettings(); };
+$("rawBtn").onclick = () => {
+  const bytes = $("raw").value.trim().split(/[\s,]+/).filter(Boolean).map((x) => parseInt(x, 16));
+  if (!bytes.length || bytes.some((x) => isNaN(x) || x < 0 || x > 255)) { log("Hex no válido"); return; }
+  send(new Uint8Array(bytes));
+};
+
+$("bright").value = current.bright; $("brightOut").value = current.bright;
+$("speed").value = current.speed; $("speedOut").value = current.speed;
+$("colorPick").value = toHex(current.color);
+renderStyles(); renderChips(); renderEffects();
+setStatus("off", "Desconectada");
+if (!navigator.bluetooth) banner("Este navegador no tiene Bluetooth web. Usa Chrome en Android o Chrome/Edge en el PC (no funciona en iPhone).");
+else if (!window.isSecureContext) banner("La página debe abrirse por https:// (por ejemplo desde GitHub Pages) para poder usar Bluetooth.");
+tryAutoReconnect();
+</script>
+</body>
+</html>
