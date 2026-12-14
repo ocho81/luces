@@ -79,6 +79,7 @@
       <button id="disconnectBtn" class="btn" disabled>Desconectar</button>
     </div>
     <p class="hint" id="connHint">Cierra LotusLamp X antes de conectar: la tira solo acepta una conexión a la vez.
+      Si acabas de recargar la página o cerrar otra app, espera unos segundos a que la tira se libere.
       ¿No aparece tu tira? <button id="showAllBtn" class="btn" style="padding:4px 10px;font-size:14px">Ver todos los dispositivos</button></p>
   </section>
 
@@ -340,6 +341,7 @@ function withTimeout(p, ms, msg) {
 function onDisconnected() {
   charac = null;
   log("La tira se ha desconectado");
+  if (parked) return;
   if (wantConnected) scheduleReconnect();
   else setStatus("off", "Desconectada");
 }
@@ -365,11 +367,30 @@ async function disconnect(forget = true) {
   setStatus("off", "Desconectada");
 }
 // Al volver a la página, reconecta enseguida si se había caído.
+// Soltar la tira al salir: si la conexión se queda colgada, la tira deja de anunciarse
+// y no aparece en la lista hasta que Android la da por perdida (20-30 s o más).
+let parked = false, hideTimer = null;
+function park(reason) {
+  if (!device || !wantConnected) return;
+  parked = true;
+  clearTimeout(reconnectTimer);
+  stopAnim();
+  try { device.gatt.disconnect(); } catch {}
+  charac = null;
+  log("Conexión liberada (" + reason + ")");
+}
+window.addEventListener("pagehide", () => park("página cerrada o recargada"));
+window.addEventListener("beforeunload", () => park("página cerrada o recargada"));
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible" && wantConnected && !charac && !connecting) {
-    reconnectAttempt = 0; connect();
+  clearTimeout(hideTimer);
+  if (document.visibilityState === "hidden") {
+    // Tras 1 minuto fuera de la página se suelta la tira (el efecto de la tira sigue funcionando).
+    hideTimer = setTimeout(() => { park("página en segundo plano"); setStatus("busy", "En pausa"); }, 60000);
+    return;
   }
-  if (document.visibilityState === "visible" && anim.running) requestWake();
+  if (parked) { parked = false; reconnectAttempt = 0; connect(); }
+  else if (wantConnected && !charac && !connecting) { reconnectAttempt = 0; connect(); }
+  if (anim.running) requestWake();
 });
 // Si Chrome lo permite, reconecta sola a la última tira sin volver a elegirla.
 async function tryAutoReconnect() {
